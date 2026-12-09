@@ -10,10 +10,10 @@
 import AppKit
 import ApplicationServices
 
-startInBackgroundIfAtLogin()
 // A fresh copy asked by the running app whether the grant is there now (see App.tryTap).
 if CommandLine.arguments.contains("--has-access") { exit(AXIsProcessTrusted() ? 0 : 1) }
 _ = MainActor.assumeIsolated { runFullyCLI(CommandLine.arguments) }
+MainActor.assumeIsolated { joinLoginJob() }
 
 // MARK: Accessibility helpers
 
@@ -505,13 +505,14 @@ func act(at p: CGPoint) {
     // and once it says yes the app starts itself again.
     func tryTap() {
         guard !tapOn else { return }
-        if AXIsProcessTrusted() && startTap() { tapOn = true; trace("tap on"); return }
+        if AXIsProcessTrusted() && startTap() { tapOn = true; trace("tap on"); try? FileManager.default.removeItem(at: App.relaunchMark); return }
         if !CommandLine.arguments.contains("--background") { askAccessOnce() }
         // A copy started by relaunch() never starts another in its first minute: should the fresh copy and this process
         // ever disagree, the app would otherwise restart every 3 seconds. And only a process that is itself not trusted
         // restarts: one that is trusted but could not start the tap would otherwise restart every minute for good (the
         // fresh copy says yes, the tap fails again); it tries the tap again every 3 s instead.
-        let justRelaunched = CommandLine.arguments.contains("--relaunched") && ProcessInfo.processInfo.systemUptime - launched < 60
+        let justRelaunched = (CommandLine.arguments.contains("--relaunched") || App.relaunchMarked())
+            && ProcessInfo.processInfo.systemUptime - launched < 60
         if !AXIsProcessTrusted() && !justRelaunched && freshCopyHasAccess() { relaunch(); return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.tryTap() }
     }
@@ -526,8 +527,21 @@ func act(at p: CGPoint) {
         return p.terminationStatus == 0
     }
 
+    // The login job's copy restarts through launchd (kickstart -k: this process is stopped and the job's started), since
+    // a copy started by `open` would only hand over to the job, which is still this one (cli.swift, joinLoginJob). The
+    // job's arguments are fixed, so the «just relaunched» mark rides in a file instead of --relaunched.
+    static var relaunchMark: URL { FileManager.default.temporaryDirectory.appendingPathComponent("com.geragaraza.fully.relaunched") }
+    static func relaunchMarked() -> Bool {
+        guard let d = (try? relaunchMark.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate else { return false }
+        return Date().timeIntervalSince(d) < 60
+    }
+
     func relaunch() {
         trace("access granted: starting again")
+        if fuIsJob {
+            FileManager.default.createFile(atPath: App.relaunchMark.path, contents: nil)
+            if fuKickstart(restart: true) { exit(0) }
+        }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         p.arguments = ["-n", "-g", Bundle.main.bundlePath, "--args", "--relaunched", "--background"]

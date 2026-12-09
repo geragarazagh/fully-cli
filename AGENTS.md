@@ -5,7 +5,7 @@ Fully with no window: a title-bar double-click fills any app's window to the scr
 ## Architecture
 
 - `main.swift` — listen-only `CGEventTap` on left mouse down/up, Accessibility title-bar hit-tester (`judge`, `judgeWithPage` with temporary Electron `AXManualAccessibility`), critically damped spring fill (`fill`, `animate`), the 3 s fresh-copy Accessibility poll and self-relaunch. No window: without the grant, macOS's own question is asked when the app is opened (Finder, `open`, `fully-cli start`), never at login (`--background`).
-- `cli.swift` — `fully-cli` (`status [--json]`, `fill [APP_NAME]`, `login on|off`, `start`, `stop`, `update`, `double-click-settings`, `--version`, `--help`); the `--login` launch-agent trampoline (`open -g … --background` and exit). `status` and `fill` answer as the windowed `fully-cli` does; `status` adds `openAtLogin`.
+- `cli.swift` — `fully-cli` (`status [--json]`, `fill [APP_NAME]`, `login on|off`, `start`, `stop`, `update`, `double-click-settings`, `--version`, `--help`); Open at Login as a launchd job running the app with `KeepAlive {Crashed}` (restarted after a crash, not after a clean quit) and `joinLoginJob()`, which keeps the running copy the job's own (any other launch kickstarts the job and exits; `login on`/`off` quit the running copy cleanly first, since unregistering kills the job's copy by signal). `status` and `fill` answer as the windowed `fully-cli` does; `status` adds `openAtLogin`.
 - `updates.swift` — Sparkle 2.10.1 with a user driver that shows nothing: automatic download, installed at once through `updater(_:willInstallUpdateOnQuit:immediateInstallationBlock:)`; `fully-cli update` asks the running app over a distributed notification and prints its replies.
 
 ## Build
