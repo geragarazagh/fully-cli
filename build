@@ -9,7 +9,7 @@ cd "${0:A:h}"
 # It changes per release, not per build. VERSION and FEED override the two for the local silent-update test only.
 # The bundle id is the windowed Fully's on purpose: its settings and its Accessibility grant (same id, same team) carry
 # over, and the cask keeps the two from being installed together (conflicts_with).
-version=${VERSION:-0.1} min=13.0 id=com.geragaraza.fully name=Fully
+version=${VERSION:-0.2} min=13.0 id=com.geragaraza.fully name=Fully
 feed=${FEED:-https://github.com/geragarazagh/fully-cli/releases/latest/download/appcast.xml}
 app=$name.app
 [ -n "$TRACE" ] && [ -n "$SIGN_ID" ] && { echo "A TRACE build is not signed with a Developer ID"; exit 1; }
