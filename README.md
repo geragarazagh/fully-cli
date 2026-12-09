@@ -2,9 +2,9 @@
 
 # Fully CLI
 
-Window maximizer for Mac, with no window. A double-click on the title bar fills the screen with the window, and the window keeps that size when dragged. Set once in a terminal; updates install themselves.
+Fully without its window: a window maximizer for Mac, set from the command line by a person or an AI agent. A double-click on the title bar fills the screen with the window, and the window keeps that size when dragged.
 
-Apple silicon. The same app with a settings window: [Fully](https://github.com/geragarazagh/fully).
+Apple silicon.
 
 ## Install
 
@@ -12,6 +12,23 @@ Apple silicon. The same app with a settings window: [Fully](https://github.com/g
 brew install geragarazagh/tap/fully-cli
 fully-cli start
 fully-cli login on
+fully-cli double-click-settings
 ```
 
-`fully-cli --help` lists every command.
+Or download [`Fully.dmg`](https://github.com/geragarazagh/fully-cli/releases/latest/download/Fully.dmg).
+
+Turn Fully on when macOS asks for Accessibility, and set the title-bar double-click to No Action.
+
+## Commands
+
+```text
+Usage: fully-cli status [--json]        prints version, running state, this terminal's Accessibility, macOS double-click setting and Open at Login
+       fully-cli fill [APP_NAME]        fills the frontmost or named app's focused window to visibleFrame
+       fully-cli login on|off           turns Open at Login on or off
+       fully-cli start | stop           starts Fully in the background / quits it
+       fully-cli update                 checks for an update now and installs it silently
+       fully-cli double-click-settings  opens macOS's own title-bar double-click setting (Fully needs it set to None)
+       fully-cli --version | --help
+```
+
+The same app with its window: [Fully](https://github.com/geragarazagh/fully).
