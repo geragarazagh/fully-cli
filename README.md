@@ -2,7 +2,7 @@
 
 # Fully CLI
 
-Fully without its window: a window maximizer for Mac, set from the command line by a person or an AI agent. A double-click on the title bar fills the screen with the window, and the window keeps that size when dragged.
+Fully without its window: a window maximizer for Mac, set from the command line by a person or an agent. A double-click on the title bar fills the screen with the window, and the window keeps that size when dragged.
 
 Apple silicon.
 
