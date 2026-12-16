@@ -15,12 +15,12 @@ Fully makes a double-click on any window's title bar fill the screen's visible f
 fully-cli --help
 ```
 
-If it is missing, install with `brew install geragarazagh/tap/fully-cli`. If the windowed Fully is installed, `fully-cli` may be its smaller command line (no `login`, `start`, `stop`, `update`): check `--help`.
+If it is missing, install with `brew install geragarazagh/tap/fully-cli`. If the windowed Fully is installed, `fully-cli` may be its smaller command line (no `login`, `start`, `stop`, `update`, `double-click-settings`): check `--help`.
 
 ## Set it up once
 
 ```sh
-fully-cli start          # runs in the background; without Accessibility, macOS asks for it now
+fully-cli start          # runs in the background; without Accessibility, macOS asks for it now (not while Open at Login is on)
 fully-cli login on       # Open at Login; shows as «Fully» in System Settings > General > Login Items
 fully-cli status --json  # version, running, terminalAccessibility, macOSDoubleClick, macOSDoubleClickReady, openAtLogin
 ```
@@ -33,9 +33,9 @@ Two things only the user can do in System Settings:
 
 - `fully-cli status [--json]`: version, running state, this terminal's Accessibility grant (`terminalAccessibility`: the grant `fill` uses, not Fully's own, which is only visible in System Settings), macOS's double-click value and whether it is None, Open at Login.
 - `fully-cli fill [APP_NAME]`: fills the frontmost (or named) app's focused window now; needs the terminal's own Accessibility grant.
-- `fully-cli login on|off`: Open at Login. If macOS asks for approval, the user turns Fully on in System Settings > General > Login Items & Extensions.
+- `fully-cli login on|off`: Open at Login. Run `login on` again after `brew upgrade --greedy`, which moves the app. If macOS asks for approval, the user turns Fully on in System Settings > General > Login Items & Extensions.
 - `fully-cli start` / `fully-cli stop`: start in the background / quit.
-- `fully-cli update`: check for an update now; a found one installs and Fully restarts by itself. It also checks daily on its own.
+- `fully-cli update`: check for an update now (Fully must be running, else exit 1); a found one installs and Fully restarts by itself. It also checks daily on its own.
 - `fully-cli double-click-settings`: opens System Settings > Desktop & Dock at «Window title bar double-click action».
 - `fully-cli --version`, `--help`. Unknown flags exit 1.
 

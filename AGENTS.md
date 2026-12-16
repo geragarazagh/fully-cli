@@ -4,13 +4,13 @@ Fully with no window: a title-bar double-click fills any app's window to the scr
 
 ## Architecture
 
-- `main.swift` — listen-only `CGEventTap` on left mouse down/up, Accessibility title-bar hit-tester (`judge`, `judgeWithPage` with temporary Electron `AXManualAccessibility`), critically damped spring fill (`fill`, `animate`), the 3 s fresh-copy Accessibility poll and self-relaunch. No window: without the grant, macOS's own question is asked when the app is opened (Finder, `open`, `fully-cli start`), never at login (`--background`).
+- `main.swift` — listen-only `CGEventTap` on left mouse down/up, Accessibility title-bar hit-tester (`judge`, `judgeWithPage` with temporary Electron `AXManualAccessibility`), critically damped spring fill (`fill`, `animate`), the 3 s fresh-copy Accessibility poll and self-relaunch. No window: without the grant, macOS's own question is asked when the app is opened (Finder, `open`, `fully-cli start`), never at login (`--background`), so not by `start` either while Open at Login is on: that start is the login job's.
 - `cli.swift` — `fully-cli` (`status [--json]`, `fill [APP_NAME]`, `login on|off`, `start`, `stop`, `update`, `double-click-settings`, `--version`, `--help`); Open at Login as a launchd job running the app with `KeepAlive {Crashed}` (restarted after a crash, not after a clean quit) and `joinLoginJob()`, which keeps the running copy the job's own (any other launch kickstarts the job and exits; `login on`/`off` quit the running copy cleanly first, since unregistering kills the job's copy by signal). `status` and `fill` answer as the windowed `fully-cli` does; `status` adds `openAtLogin`.
 - `updates.swift` — Sparkle 2.10.1 with a user driver that shows nothing: automatic download, installed at once through `updater(_:willInstallUpdateOnQuit:immediateInstallationBlock:)`; `fully-cli update` asks the running app over a distributed notification (with an id; requests without one are ignored, replies carry it) and prints its replies.
 
 ## Build
 
-- `./build` — ad-hoc signed `Fully.app` (`-target arm64-apple-macos13.0`, LSUIElement). Works with Command Line Tools alone (`iconutil` fallback); full Xcode for `Assets.car` (required when `SIGN_ID` is set). `VERSION=… FEED=… ./build` only for a local update test. `TRACE=1 ./build` adds `--probe X Y`, `--fill X Y`, `--scan` (never Developer-ID signed); test tools live in the windowed repo's `test/`.
+- `./build` — ad-hoc signed `Fully.app` (`-target arm64-apple-macos13.0`, LSUIElement). Works with Command Line Tools alone (`iconutil` fallback); full Xcode for `Assets.car` (required when `SIGN_ID` is set). `VERSION=… FEED=… ./build` only for a local update test. `TRACE=1 ./build` adds `--probe X Y`, `--fill X Y`, `--scan` (never Developer-ID signed).
 - Release: `~/.local/share/signing/release .` (Developer ID, notarised DMG, `appcast.xml` for `releases/latest/download/appcast.xml` of this repo).
 
 ## Invariants
