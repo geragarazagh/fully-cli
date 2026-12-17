@@ -280,8 +280,13 @@ private func fmtRect(_ r: CGRect?) -> String {
         guard tail.isEmpty else { fuFail(usage) }
         // Opened as by a double-click (no --background): without the Accessibility grant macOS asks for it, as the
         // windowed Fully does when its window opens.
-        if !fuRunning() && !(fuLogin.status == .enabled && fuKickstart()) { fuOpen([]) }
+        let up = fuRunning()
+        let byJob = !up && fuLogin.status == .enabled && fuKickstart()
+        if !up && !byJob { fuOpen([]) }
         guard fuWait(10, fuRunning) else { fuFail("Fully did not start.") }
+        // The login job's copy starts as at login, where nothing is asked; opened again, it asks (App.askAccess, nothing
+        // once the grant is there).
+        if up || byJob { fuOpen([]) }
         print("running: yes"); exit(0)
 
     case "stop":

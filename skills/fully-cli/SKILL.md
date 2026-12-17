@@ -20,7 +20,7 @@ If it is missing, install with `brew install geragarazagh/tap/fully-cli`. If the
 ## Set it up once
 
 ```sh
-fully-cli start          # runs in the background; without Accessibility, macOS asks for it now (not while Open at Login is on)
+fully-cli start          # runs in the background; without Accessibility, macOS asks for it now
 fully-cli login on       # Open at Login; shows as «Fully» in System Settings > General > Login Items
 fully-cli status --json  # version, running, terminalAccessibility, macOSDoubleClick, macOSDoubleClickReady, openAtLogin
 ```
