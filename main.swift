@@ -448,6 +448,13 @@ private var secondDown: CGPoint?
     return true
 }
 
+/// The permission changed: the tap is dropped, and only a new one that starts proves that it still holds.
+@MainActor func stopTap() {
+    guard let port = tapPort else { return }
+    tapPort = nil; secondDown = nil
+    CFMachPortInvalidate(port)   // takes its run loop source with it
+}
+
 func act(at p: CGPoint) {
     let t = Date()
     var v = judge(p)
@@ -503,7 +510,26 @@ func act(at p: CGPoint) {
         }
         #endif
         Updates.shared.start()
+        // Some app's Accessibility changed, perhaps this one's; the notification comes a moment before the change holds.
+        // Delivered at once: a background app gets distributed notifications late or never by default.
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(accessChanged), name: Notification.Name("com.apple.accessibility.api"),
+                                                            object: nil, suspensionBehavior: .deliverImmediately)
         tryTap()
+    }
+
+    // Taken away while Fully runs: without this the tap stays dead after the grant is given back, and `status` goes on
+    // saying `watching: yes`.
+    @objc func accessChanged() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
+            opened = ProcessInfo.processInfo.systemUptime   // someone is in System Settings: looked at every 3 s again
+            if tapOn {
+                stopTap(); tapOn = false
+                UserDefaults.standard.removeObject(forKey: watchingKey)
+            }
+            // Not askAccessOnce: whoever has just switched it off is not asked.
+            asked = true
+            tryTap()
+        }
     }
 
     // macOS's own question, which leads to Privacy & Security. The windowed Fully asks it whenever its window is opened
