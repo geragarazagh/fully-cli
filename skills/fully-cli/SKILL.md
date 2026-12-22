@@ -22,7 +22,7 @@ If it is missing, install with `brew install geragarazagh/tap/fully-cli`. If the
 ```sh
 fully-cli start          # runs in the background; without Accessibility, macOS asks for it now
 fully-cli login on       # Open at Login; shows as «Fully» in System Settings > General > Login Items
-fully-cli status --json  # version, running, terminalAccessibility, macOSDoubleClick, macOSDoubleClickReady, openAtLogin
+fully-cli status --json  # version, running, watching, terminalAccessibility, macOSDoubleClick, macOSDoubleClickReady, openAtLogin
 ```
 
 Two things only the user can do in System Settings:
@@ -31,7 +31,7 @@ Two things only the user can do in System Settings:
 
 ## Commands
 
-- `fully-cli status [--json]`: version, running state, this terminal's Accessibility grant (`terminalAccessibility`: the grant `fill` uses, not Fully's own, which is only visible in System Settings), macOS's double-click value and whether it is None, Open at Login.
+- `fully-cli status [--json]`: version, running state, this terminal's Accessibility grant (`terminalAccessibility`: the grant `fill` uses, not Fully's own), `watching` (the running copy has started watching double-clicks, which takes Fully's own grant), macOS's double-click value and whether it is None, Open at Login.
 - `fully-cli fill [APP_NAME]`: fills the frontmost (or named) app's focused window now; needs the terminal's own Accessibility grant.
 - `fully-cli login on|off`: Open at Login. Run `login on` again after `brew upgrade --greedy`, which moves the app. If macOS asks for approval, the user turns Fully on in System Settings > General > Login Items & Extensions.
 - `fully-cli start` / `fully-cli stop`: start in the background / quit.

@@ -18,6 +18,10 @@ import AppKit
 import ApplicationServices
 import ServiceManagement
 
+/// The app writes its pid here when its click tap has started; `status` compares it with the copy that runs. (Here, not in
+/// main.swift: a global there has its value only once the lines above it have run, and the command line runs before.)
+let watchingKey = "watching"
+
 private let fullyCliName = "fully-cli"
 
 private let fuAppBundle: Bundle = {
@@ -216,7 +220,7 @@ private func fmtRect(_ r: CGRect?) -> String {
         }
         print("version: \(fuVersion)")
         print("running: \(running ? "yes" : "no")")
-        print("watching: \(watching ? "yes" : "no")\(running && !watching ? " (Fully needs Accessibility: System Settings > Privacy & Security)" : "")")
+        print("watching: \(watching ? "yes" : "no")\(running && !watching ? " (Fully has not started watching the clicks; it needs its own Accessibility grant)" : "")")
         print("terminalAccessibility: \(access ? "yes" : "no") (this terminal's grant, not Fully's; Fully's is in System Settings > Privacy & Security > Accessibility, on macOS 27 «Device Control and Data Access»)")
         print("macOSDoubleClick: \(raw)\(ok ? " (ok)" : " (set to None/Do Nothing/No Action in System Settings)")")
         print("openAtLogin: \(login ? "yes" : "no")")
@@ -246,7 +250,9 @@ private func fmtRect(_ r: CGRect?) -> String {
         if (attr(win, "AXFullScreen") as? Bool) == true { fuFail("\(app.localizedName ?? "The window") is in full screen.") }
         if (attr(win, kAXMinimizedAttribute) as? Bool) == true { fuFail("The window is minimized.") }
         if ((attr(win, kAXChildrenAttribute) as? [AXUIElement]) ?? []).contains(where: { role($0) == "AXSheet" }) { fuFail("A sheet is open in the window.") }
-        guard settable(win, kAXPositionAttribute) else { fuFail("The window can’t be moved.") }
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.5)
+        guard let movable = settable(win, kAXPositionAttribute) else { fuFail("\(app.localizedName ?? "The app") does not answer.") }
+        guard movable else { fuFail("The window can’t be moved.") }
         let center = CGPoint(x: frame.midX, y: frame.midY)
         let r = fill(win, at: center)
         print("\(app.localizedName ?? "Window"): \(fmtRect(r.before)) -> \(fmtRect(r.after))")

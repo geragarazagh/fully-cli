@@ -35,14 +35,14 @@ func axFrame(_ e: AXUIElement) -> CGRect? {
     return CGRect(origin: o, size: z)
 }
 // An app too busy to answer in time has not said no: taken for a window of a fixed size, a big one was centred and never
-// filled. Asked again as the hit test is (judge), for up to about 2 s.
-func settable(_ e: AXUIElement, _ a: String) -> Bool {
+// filled. Asked again as the hit test is (judge), for up to about 2 s; nil: it never answered, and nothing is done to it.
+func settable(_ e: AXUIElement, _ a: String) -> Bool? {
     var b = DarwinBoolean(false)
     for _ in 0..<4 {
         let err = AXUIElementIsAttributeSettable(e, a as CFString, &b)
         if err != .cannotComplete { return err == .success && b.boolValue }
     }
-    return false
+    return nil
 }
 
 // MARK: Is this point the title bar of a standard window?
@@ -133,7 +133,7 @@ func judge(_ p: CGPoint, treeOn: Bool) -> Verdict {
     }
     guard let w = axFrame(window) else { v.why = "window without a frame"; return v }
     // A window of a fixed size (Calculator, Digital Color Meter) is still taken: macOS's Fill centres it (see fill).
-    guard settable(window, kAXPositionAttribute) else { v.why = "position can't be set"; return v }
+    guard settable(window, kAXPositionAttribute) == true else { v.why = "position can't be set"; return v }
     // The title bar's band: the window buttons sit in its middle, so it reaches as far below them as it starts above
     // them (28 pt for a plain title bar, the whole toolbar for a unified one); a toolbar below them adds its own height.
     guard let close = element(window, kAXCloseButtonAttribute), let c = axFrame(close) else {
@@ -330,7 +330,10 @@ func set(_ w: AXUIElement, _ r: CGRect) {
     if enhanced { AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanFalse) }
     // A window whose size can't be set at all keeps it and is centred in the visible frame, as macOS's Fill does
     // (Calculator 230x408 -> 749,311 on a 0,0 1728x1030 visible frame, measured 27.2).
-    let resizable = settable(w, kAXSizeAttribute)
+    guard let resizable = settable(w, kAXSizeAttribute) else {
+        if enhanced { AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) }
+        return (before, before, nil)
+    }
     let to = resizable ? goal : before.map { centred($0.size, in: goal) } ?? goal
     if let before { animate(w, from: before, to: to, size: resizable) }
     if resizable { set(w, to) } else { place(w, to.origin) }
@@ -338,6 +341,8 @@ func set(_ w: AXUIElement, _ r: CGRect) {
     // Booth, QuickTime with a movie), a maximum size. macOS's Fill then centres the window in the visible frame
     // (measured 27.2: System Settings 494,0 740x1030, Photo Booth 159,0 1410x1030, QuickTime 0,29 1728x972); here it
     // slides there on the same spring.
+    // Set at once, with no animation before it, an app may still be on its way: one more moment before its size is taken for its limit.
+    if resizable, let got = axFrame(w), got.width < goal.width - 1 || got.height < goal.height - 1 { usleep(60_000) }
     if resizable, let got = axFrame(w), got.width < goal.width - 1 || got.height < goal.height - 1 {
         var c = centred(got.size, in: goal)
         // One point short is not an app's limit but the system's: with the Dock shown, a size set through
@@ -406,8 +411,6 @@ func describe(_ r: CGRect?) -> String {
 
 // MARK: Watching the clicks
 
-let watchingKey = "watching"   // the pid of the copy whose tap started, so `fully-cli status` can say whether Fully works
-
 // A listen-only tap: the clicks go on to the app as they are, and nothing waits for this code. The second click's
 // press is remembered, and the window is filled when it is let go near the same spot (a double-click that turns into a
 // drag is left alone). The decision runs after the event has gone on.
@@ -433,7 +436,7 @@ private var secondDown: CGPoint?
                 let clicked = Date()
                 // Only a point is known here, and the window under it is looked up when its turn comes. Behind a fill or a
                 // slow app that may be seconds later, with another window there: a click that waited is let go.
-                work.async { if Date().timeIntervalSince(clicked) < 1 { act(at: d) } else { trace("double-click dropped: it waited its turn too long") } }
+                work.async { if Date().timeIntervalSince(clicked) < 2 { act(at: d) } else { trace("double-click dropped: it waited its turn too long") } }
             }
             secondDown = nil
         default: break
@@ -524,13 +527,13 @@ func act(at p: CGPoint) {
         // A copy started by relaunch() never starts another in its first minute: should the fresh copy and this process
         // ever disagree, the app would otherwise restart every 3 seconds. And only a process that is itself not trusted
         // restarts: one that is trusted but could not start the tap would otherwise restart every minute for good (the
-        // fresh copy says yes, the tap fails again); it tries the tap again every 3 s instead.
+        // fresh copy says yes, the tap fails again); it tries the tap again instead.
         let justRelaunched = (CommandLine.arguments.contains("--relaunched") || App.relaunchMarked())
             && ProcessInfo.processInfo.systemUptime - launched < 60
         if !AXIsProcessTrusted() && !justRelaunched && freshCopyHasAccess() { relaunch(); return }
-        // Every 3 s while the person may be in System Settings, once a minute after ten minutes: each time is a process started.
-        let wait = ProcessInfo.processInfo.systemUptime - launched < 600 ? 3.0 : 60
-        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.tryTap() }
+        // Every 3 s while the person may be in System Settings, once a minute ten minutes after the app was last opened: each
+        // time is a process started.
+        retry(in: ProcessInfo.processInfo.systemUptime - opened < 600 ? 3 : 60)
     }
 
     func freshCopyHasAccess() -> Bool {
@@ -566,12 +569,24 @@ func act(at p: CGPoint) {
         if p.terminationStatus == 0 { exit(0) }
         retry()   // no new copy came: this one stays and asks again
     }
-    private func retry() { DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.tryTap() } }
+    private func retry(in seconds: Double = 60) {
+        next?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.tryTap() }
+        next = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: w)
+    }
+    private var next: DispatchWorkItem?
+    /// The person has opened the app: what they do in System Settings now is noticed within seconds.
+    private func wasOpened() {
+        opened = ProcessInfo.processInfo.systemUptime
+        if next != nil && !tapOn { retry(in: 3) }
+    }
+    private lazy var opened = launched
     private var asked = false
     private func askAccessOnce() { if !asked { asked = true; askAccess() } }
 
     // Opened again while running: there is no window to show; macOS's question comes again if the grant is still missing.
-    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { askAccess(); return false }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { askAccess(); wasOpened(); return false }
 
     // A fill or an Electron check in flight has switched another app's AXEnhancedUserInterface off or its
     // AXManualAccessibility on; quitting then (Quit, or Sparkle installing an update) would leave it so. The app quits
