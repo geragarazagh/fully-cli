@@ -520,7 +520,8 @@ func act(at p: CGPoint) {
     // Taken away while Fully runs: without this the tap stays dead after the grant is given back, and `status` goes on
     // saying `watching: yes`.
     @objc func accessChanged() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
+        // More than one look: the change may lag behind the news.
+        for wait in [0.5, 3, 10] { DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [self] in
             opened = ProcessInfo.processInfo.systemUptime   // someone is in System Settings: looked at every 3 s again
             if tapOn {
                 stopTap(); tapOn = false; lost = true
@@ -529,7 +530,7 @@ func act(at p: CGPoint) {
             // Not askAccessOnce: whoever has just switched it off is not asked.
             asked = true
             tryTap()
-        }
+        } }
     }
 
     // macOS's own question, which leads to Privacy & Security. The windowed Fully asks it whenever its window is opened
