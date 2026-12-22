@@ -260,6 +260,9 @@ private func fmtRect(_ r: CGRect?) -> String {
 
     case "login":
         guard tail.count == 1, let on = ["on": true, "off": false][tail[0]] else { fuFail(usage) }
+        let ran = fuRunning()
+        // Refused by macOS after the running copy was quit for it: that copy is started again, or nothing would be at work.
+        func back() { if ran && !fuRunning() { fuOpen(["--background"]) } }
         do {
             if on {
                 if fuLogin.status == .requiresApproval {
@@ -286,10 +289,17 @@ private func fmtRect(_ r: CGRect?) -> String {
                 if wasRunning { fuOpen(["--background"]) }
             }
         } catch {
+            back()
             fuFail("Open at Login could not be turned \(on ? "on" : "off"): \(error.localizedDescription)")
         }
         let now = fuLogin.status == .enabled
-        guard now == on else { fuFail("Open at Login is still \(now ? "on" : "off").") }
+        guard now == on else {
+            back()
+            if on && fuLogin.status == .requiresApproval {
+                fuFail("Open at Login waits for approval: System Settings > General > Login Items & Extensions, turn Fully on.")
+            }
+            fuFail("Open at Login is still \(now ? "on" : "off").")
+        }
         print("openAtLogin: \(on ? "yes" : "no")"); exit(0)
 
     case "start":
