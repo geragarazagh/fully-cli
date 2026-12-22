@@ -15,7 +15,7 @@ fully-cli login on
 fully-cli double-click-settings
 ```
 
-Or download [`Fully.dmg`](https://github.com/geragarazagh/fully-cli/releases/latest/download/Fully.dmg).
+Or download [`Fully.dmg`](https://github.com/geragarazagh/fully-cli/releases/latest/download/Fully.dmg); the command is then `/Applications/Fully.app/Contents/MacOS/Fully`.
 
 Turn Fully on when macOS asks for Accessibility, and set the title-bar double-click to No Action.
 
