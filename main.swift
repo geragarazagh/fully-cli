@@ -34,9 +34,15 @@ func axFrame(_ e: AXUIElement) -> CGRect? {
     guard AXValueGetValue(p as! AXValue, .cgPoint, &o), AXValueGetValue(s as! AXValue, .cgSize, &z) else { return nil }
     return CGRect(origin: o, size: z)
 }
+// An app too busy to answer in time has not said no: taken for a window of a fixed size, a big one was centred and never
+// filled. Asked again as the hit test is (judge), for up to about 2 s.
 func settable(_ e: AXUIElement, _ a: String) -> Bool {
     var b = DarwinBoolean(false)
-    return AXUIElementIsAttributeSettable(e, a as CFString, &b) == .success && b.boolValue
+    for _ in 0..<4 {
+        let err = AXUIElementIsAttributeSettable(e, a as CFString, &b)
+        if err != .cannotComplete { return err == .success && b.boolValue }
+    }
+    return false
 }
 
 // MARK: Is this point the title bar of a standard window?
@@ -365,7 +371,7 @@ func place(_ w: AXUIElement, _ o: CGPoint) {
 // takes too long to follow (one step over 60 ms) gets the final frame at once instead: a slow resize would stutter.
 func animate(_ w: AXUIElement, from a: CGRect, to b: CGRect, size: Bool = true) {
     let omega = 27.0, length = 0.34, tick = 1.0 / 120
-    if a == b { return }
+    if a == b || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return }   // Reduce Motion: the final frame at once
     let t0 = Date()
     var next = 0.0
     while true {
@@ -400,6 +406,8 @@ func describe(_ r: CGRect?) -> String {
 
 // MARK: Watching the clicks
 
+let watchingKey = "watching"   // the pid of the copy whose tap started, so `fully-cli status` can say whether Fully works
+
 // A listen-only tap: the clicks go on to the app as they are, and nothing waits for this code. The second click's
 // press is remembered, and the window is filled when it is let go near the same spot (a double-click that turns into a
 // drag is left alone). The decision runs after the event has gone on.
@@ -422,7 +430,10 @@ private var secondDown: CGPoint?
         case .leftMouseUp:
             if let d = secondDown, event.getIntegerValueField(.mouseEventClickState) == 2,
                hypot(event.location.x - d.x, event.location.y - d.y) < 4 {
-                work.async { act(at: d) }
+                let clicked = Date()
+                // Only a point is known here, and the window under it is looked up when its turn comes. Behind a fill or a
+                // slow app that may be seconds later, with another window there: a click that waited is let go.
+                work.async { if Date().timeIntervalSince(clicked) < 1 { act(at: d) } else { trace("double-click dropped: it waited its turn too long") } }
             }
             secondDown = nil
         default: break
@@ -505,7 +516,10 @@ func act(at p: CGPoint) {
     // and once it says yes the app starts itself again.
     func tryTap() {
         guard !tapOn else { return }
-        if AXIsProcessTrusted() && startTap() { tapOn = true; trace("tap on"); try? FileManager.default.removeItem(at: App.relaunchMark); return }
+        if AXIsProcessTrusted() && startTap() {
+            tapOn = true; trace("tap on")
+            UserDefaults.standard.set(Int(ProcessInfo.processInfo.processIdentifier), forKey: watchingKey)   // for `fully-cli status`
+            try? FileManager.default.removeItem(at: App.relaunchMark); return }
         if !CommandLine.arguments.contains("--background") { askAccessOnce() }
         // A copy started by relaunch() never starts another in its first minute: should the fresh copy and this process
         // ever disagree, the app would otherwise restart every 3 seconds. And only a process that is itself not trusted
@@ -514,7 +528,9 @@ func act(at p: CGPoint) {
         let justRelaunched = (CommandLine.arguments.contains("--relaunched") || App.relaunchMarked())
             && ProcessInfo.processInfo.systemUptime - launched < 60
         if !AXIsProcessTrusted() && !justRelaunched && freshCopyHasAccess() { relaunch(); return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.tryTap() }
+        // Every 3 s while the person may be in System Settings, once a minute after ten minutes: each time is a process started.
+        let wait = ProcessInfo.processInfo.systemUptime - launched < 600 ? 3.0 : 60
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.tryTap() }
     }
 
     func freshCopyHasAccess() -> Bool {
@@ -545,10 +561,12 @@ func act(at p: CGPoint) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         p.arguments = ["-n", "-g", Bundle.main.bundlePath, "--args", "--relaunched", "--background"]
-        try? p.run()
+        guard (try? p.run()) != nil else { return retry() }
         p.waitUntilExit()
-        exit(0)
+        if p.terminationStatus == 0 { exit(0) }
+        retry()   // no new copy came: this one stays and asks again
     }
+    private func retry() { DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.tryTap() } }
     private var asked = false
     private func askAccessOnce() { if !asked { asked = true; askAccess() } }
 

@@ -195,6 +195,10 @@ private func fmtRect(_ r: CGRect?) -> String {
         // terminal to the terminal (its responsible process). Said so in the name and the text, so an agent never reads
         // "yes" as "the double-click works" (2026-11-24: the key was called accessibility).
         let access = AXIsProcessTrusted()
+        // Fully's own: the copy that runs now wrote its pid when its click tap started, which takes the grant.
+        CFPreferencesAppSynchronize(fuID as CFString)
+        let tap = CFPreferencesCopyAppValue(watchingKey as CFString, fuID as CFString) as? Int
+        let watching = tap != nil && NSRunningApplication.runningApplications(withBundleIdentifier: fuID).contains { Int($0.processIdentifier) == tap }
         CFPreferencesAppSynchronize(kCFPreferencesAnyApplication)
         let raw = CFPreferencesCopyAppValue("AppleActionOnDoubleClick" as CFString, kCFPreferencesAnyApplication) as? String ?? "Maximize"
         let ok = raw == "None"
@@ -203,6 +207,7 @@ private func fmtRect(_ r: CGRect?) -> String {
             fuJSON([
                 "version": fuVersion,
                 "running": running,
+                "watching": watching,
                 "terminalAccessibility": access,
                 "macOSDoubleClick": raw,
                 "macOSDoubleClickReady": ok,
@@ -211,6 +216,7 @@ private func fmtRect(_ r: CGRect?) -> String {
         }
         print("version: \(fuVersion)")
         print("running: \(running ? "yes" : "no")")
+        print("watching: \(watching ? "yes" : "no")\(running && !watching ? " (Fully needs Accessibility: System Settings > Privacy & Security)" : "")")
         print("terminalAccessibility: \(access ? "yes" : "no") (this terminal's grant, not Fully's; Fully's is in System Settings > Privacy & Security > Accessibility, on macOS 27 «Device Control and Data Access»)")
         print("macOSDoubleClick: \(raw)\(ok ? " (ok)" : " (set to None/Do Nothing/No Action in System Settings)")")
         print("openAtLogin: \(login ? "yes" : "no")")
@@ -237,6 +243,10 @@ private func fmtRect(_ r: CGRect?) -> String {
         guard let win, let frame = axFrame(win) else {
             fuFail("No accessible window for \(app.localizedName ?? "app").")
         }
+        if (attr(win, "AXFullScreen") as? Bool) == true { fuFail("\(app.localizedName ?? "The window") is in full screen.") }
+        if (attr(win, kAXMinimizedAttribute) as? Bool) == true { fuFail("The window is minimized.") }
+        if ((attr(win, kAXChildrenAttribute) as? [AXUIElement]) ?? []).contains(where: { role($0) == "AXSheet" }) { fuFail("A sheet is open in the window.") }
+        guard settable(win, kAXPositionAttribute) else { fuFail("The window can’t be moved.") }
         let center = CGPoint(x: frame.midX, y: frame.midY)
         let r = fill(win, at: center)
         print("\(app.localizedName ?? "Window"): \(fmtRect(r.before)) -> \(fmtRect(r.after))")
