@@ -523,7 +523,7 @@ func act(at p: CGPoint) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
             opened = ProcessInfo.processInfo.systemUptime   // someone is in System Settings: looked at every 3 s again
             if tapOn {
-                stopTap(); tapOn = false
+                stopTap(); tapOn = false; lost = true
                 UserDefaults.standard.removeObject(forKey: watchingKey)
             }
             // Not askAccessOnce: whoever has just switched it off is not asked.
@@ -556,7 +556,8 @@ func act(at p: CGPoint) {
         // fresh copy says yes, the tap fails again); it tries the tap again instead.
         let justRelaunched = (CommandLine.arguments.contains("--relaunched") || App.relaunchMarked())
             && ProcessInfo.processInfo.systemUptime - launched < 60
-        if !AXIsProcessTrusted() && !justRelaunched && freshCopyHasAccess() { relaunch(); return }
+        // Given back after it was taken away, a process may say yes and still get no tap (27.2, 2026-12-22, Retyper): hence `lost`.
+        if (!AXIsProcessTrusted() || lost) && !justRelaunched && freshCopyHasAccess() { relaunch(); return }
         // Every 3 s while the person may be in System Settings, once a minute ten minutes after the app was last opened: each
         // time is a process started.
         retry(in: ProcessInfo.processInfo.systemUptime - opened < 600 ? 3 : 60)
@@ -602,6 +603,7 @@ func act(at p: CGPoint) {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: w)
     }
     private var next: DispatchWorkItem?
+    private var lost = false   // this process had the clicks and lost them
     /// The person has opened the app: what they do in System Settings now is noticed within seconds.
     private func wasOpened() {
         opened = ProcessInfo.processInfo.systemUptime
