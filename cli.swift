@@ -4,6 +4,7 @@
 //   fully-cli status [--json]       version, running state, this terminal's Accessibility grant, macOS's own
 //                                   double-click setting, Open at Login
 //   fully-cli fill [APP_NAME]       fills the frontmost (or named) app's focused window to the screen's visible frame
+//   fully-cli why                   says what a title-bar double-click where the pointer is would do, and for what reason
 //   fully-cli login on|off          Open at Login (the window's switch)
 //   fully-cli start | stop          start it in the background / quit it (the window's Quit)
 //   fully-cli update                check for an update now and install it silently (the window's Check for Updates…)
@@ -162,6 +163,7 @@ private func fmtRect(_ r: CGRect?) -> String {
     let usage = """
     Usage: \(fullyCliName) status [--json]        prints version, running state, this terminal's Accessibility, macOS double-click setting and Open at Login
            \(fullyCliName) fill [APP_NAME]        fills the frontmost or named app's focused window to visibleFrame
+           \(fullyCliName) why                    says what a double-click where the pointer is would do, and why
            \(fullyCliName) login on|off           turns Open at Login on or off
            \(fullyCliName) start | stop           starts Fully in the background / quits it
            \(fullyCliName) update                 checks for an update now and installs it silently
@@ -180,7 +182,7 @@ private func fmtRect(_ r: CGRect?) -> String {
     case "--version", "-V":
         let n = fuAppBundle.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Fully"
         print("\(n) \(fuVersion)"); exit(0)
-    case "status", "fill", "login", "start", "stop", "update", "double-click-settings":
+    case "status", "fill", "why", "login", "start", "stop", "update", "double-click-settings":
         break
     default:
         if named || (cmd.hasPrefix("--") && !guiFlags.contains(cmd)) { fuFail(usage) }
@@ -330,6 +332,28 @@ private func fmtRect(_ r: CGRect?) -> String {
         guard tail.isEmpty else { fuFail(usage) }
         // Desktop & Dock, «Window title bar double-click action» (on macOS 13-15 «Double-click a window's title bar to»).
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension")!)
+        exit(0)
+
+    // The app's own check of a double-click, without the click: for a window that doesn't fill, or one that fills where it
+    // should not. What it prints holds roles and sizes, never a title or a text, so it can go into a report as it is.
+    case "why":
+        guard tail.isEmpty else { fuFail(usage) }
+        guard AXIsProcessTrusted() else {
+            fuFail("No Accessibility permission for the terminal running \(fullyCliName).")
+        }
+        FileHandle.standardError.write(Data("Put the pointer where you double-click. Looking in 3 seconds…\n".utf8))
+        sleep(3)
+        guard let p = CGEvent(source: nil)?.location else { fuFail("Could not read the pointer's place.") }
+        var v = judge(p)
+        if v.needsWebTree { v = judgeWithPage(p, v) }
+        var pid: pid_t = 0
+        if let w = v.window { AXUIElementGetPid(w, &pid) }
+        let app = NSRunningApplication(processIdentifier: pid)
+        print("app: \(app?.localizedName ?? "none")\(app?.bundleIdentifier.map { " (\($0))" } ?? "")")
+        print("point: \(Int(p.x)),\(Int(p.y)), window \(fmtRect(v.window.flatMap(axFrame)))")
+        print("double-click: \(v.fill ? "fills" : "does nothing")")
+        print("reason: \(v.why)")
+        print("under the pointer: \(v.chain.joined(separator: " < "))")
         exit(0)
 
     default:

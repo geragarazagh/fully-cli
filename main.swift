@@ -12,8 +12,6 @@ import ApplicationServices
 
 // A fresh copy asked by the running app whether the grant is there now (see App.tryTap).
 if CommandLine.arguments.contains("--has-access") { exit(AXIsProcessTrusted() ? 0 : 1) }
-_ = MainActor.assumeIsolated { runFullyCLI(CommandLine.arguments) }
-MainActor.assumeIsolated { joinLoginJob() }
 
 // MARK: Accessibility helpers
 
@@ -627,6 +625,9 @@ func act(at p: CGPoint) {
     }
 }
 
+// Down here, and not at the top: `why` asks judge, whose tables above (controls, buttons) are filled as this file runs.
+_ = MainActor.assumeIsolated { runFullyCLI(CommandLine.arguments) }
+MainActor.assumeIsolated { joinLoginJob() }
 MainActor.assumeIsolated {
     let app = NSApplication.shared
     let delegate = App()
