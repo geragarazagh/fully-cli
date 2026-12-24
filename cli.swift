@@ -70,7 +70,9 @@ var fuIsJob: Bool { ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == f
 
 // The same, for a copy that is not the job's: a small shell waits for this process to end, then kickstarts the job, so
 // the two copies never overlap (see above). False when the job is not loaded.
-private func fuKickstartAfterExit() -> Bool {
+// Opened by hand it is opened once more after that: the job's copy asks for nothing (App.tryTap), and without the grant a
+// double-click on the app in Finder ended in silence. With the grant the second opening does nothing.
+private func fuKickstartAfterExit(byHand: Bool) -> Bool {
     let target = "gui/\(getuid())/\(fuJobLabel)"
     let probe = Process()
     probe.executableURL = URL(fileURLWithPath: "/bin/launchctl")
@@ -82,8 +84,8 @@ private func fuKickstartAfterExit() -> Bool {
     guard probe.terminationStatus == 0 else { return false }
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/bin/sh")
-    p.arguments = ["-c", "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.1; done; exec /bin/launchctl kickstart \"$2\"",
-                   "sh", String(getpid()), target]
+    p.arguments = ["-c", "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.1; done; /bin/launchctl kickstart \"$2\"; [ -z \"$3\" ] || { /bin/sleep 2; exec /usr/bin/open -g \"$3\"; }",
+                   "sh", String(getpid()), target, byHand ? fuAppBundle.bundlePath : ""]
     p.standardOutput = FileHandle.nullDevice
     p.standardError = FileHandle.nullDevice
     do { try p.run() } catch { return false }
@@ -96,7 +98,7 @@ private func fuKickstartAfterExit() -> Bool {
         let others = fuOthers()
         others.forEach { $0.terminate() }
         if !fuWait(5, { others.allSatisfy(\.isTerminated) }) { others.forEach { $0.forceTerminate() } }
-    } else if fuLogin.status == .enabled, fuKickstartAfterExit() {
+    } else if fuLogin.status == .enabled, fuKickstartAfterExit(byHand: CommandLine.arguments.count == 1) {
         exit(0)
     }
 }
@@ -116,6 +118,14 @@ private func fuFail(_ s: String) -> Never {
     exit(1)
 }
 
+/// What Fully lacks, said the same by every command.
+private let needsAccess = "Fully needs Accessibility: System Settings > Privacy & Security > Accessibility, on macOS 27 «Device Control and Data Access»"
+private let needsNone = "Fully needs it off: System Settings > Desktop & Dock, title bar double-click, No Action; on macOS 13-15 Do Nothing"
+
+/// A fill, or a look into an Electron page, has another app's accessibility switches changed for a moment: ^C then would
+/// leave them so. The command ends by itself within seconds.
+private func holdSignals() { for s in [SIGINT, SIGTERM, SIGHUP] { signal(s, SIG_IGN) } }
+
 private func fuJSON(_ obj: Any) -> Never {
     guard let data = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
           let text = String(data: data, encoding: .utf8) else { fuFail("Could not encode JSON.") }
@@ -128,6 +138,26 @@ private func fuOthers() -> [NSRunningApplication] {
 }
 
 private func fuRunning() -> Bool { !fuOthers().isEmpty }
+
+/// The copy that runs now wrote its pid when its click tap started, which takes Fully's own grant.
+private func fuWatching() -> Bool {
+    CFPreferencesAppSynchronize(fuID as CFString)
+    let tap = CFPreferencesCopyAppValue(watchingKey as CFString, fuID as CFString) as? Int
+    return tap != nil && fuOthers().contains { Int($0.processIdentifier) == tap }
+}
+
+/// Only when something stands in the way of the double-click.
+private func printWhatIsMissing() {
+    if !fuRunning() { print("running: no (\(fullyCliName) start)") } else if !fuWatching() { print("watching: no (\(needsAccess))") }
+    let raw = macOSDoubleClick()
+    if raw != "None" { print("macOSDoubleClick: \(raw) (\(needsNone))") }
+}
+
+/// macOS's own title-bar double-click; no value acts as Zoom.
+private func macOSDoubleClick() -> String {
+    CFPreferencesAppSynchronize(kCFPreferencesAnyApplication)
+    return CFPreferencesCopyAppValue("AppleActionOnDoubleClick" as CFString, kCFPreferencesAnyApplication) as? String ?? "Maximize"
+}
 
 // `open -g`: started by LaunchServices like a double-click, so it is a normal app process, not a child of this one, and
 // it answers to Accessibility for itself (a child of a terminal would be credited to the terminal).
@@ -167,12 +197,14 @@ private func fmtRect(_ r: CGRect?) -> String {
            \(fullyCliName) login on|off           turns Open at Login on or off
            \(fullyCliName) start | stop           starts Fully in the background / quits it
            \(fullyCliName) update                 checks for an update now and installs it silently
-           \(fullyCliName) double-click-settings  opens macOS's own title-bar double-click setting (Fully needs it set to None)
+           \(fullyCliName) double-click-settings  opens macOS's own title-bar double-click setting (Fully needs No Action; on macOS 13-15 Do Nothing)
            \(fullyCliName) --version | --help
     """
     let guiFlags: Set<String> = ["--login", "--background", "--relaunched", "--has-access", "--probe", "--fill", "--scan"]
+    // Typed in a terminal the bare binary, or a word it does not know (`Fully stauts`), started a second Fully beside the
+    // running one, credited to the terminal.
     guard let cmd = rest.first else {
-        if named { print(usage); exit(0) }
+        if named || !fullyAnswersForItself() { print(usage); exit(0) }
         return false
     }
     let tail = Array(rest.dropFirst())
@@ -185,7 +217,7 @@ private func fmtRect(_ r: CGRect?) -> String {
     case "status", "fill", "why", "login", "start", "stop", "update", "double-click-settings":
         break
     default:
-        if named || (cmd.hasPrefix("--") && !guiFlags.contains(cmd)) { fuFail(usage) }
+        if named || !guiFlags.contains(cmd) && (cmd.hasPrefix("--") || !fullyAnswersForItself()) { fuFail(usage) }
         return false
     }
     if fullyAnswersForItself() {
@@ -201,12 +233,8 @@ private func fmtRect(_ r: CGRect?) -> String {
         // terminal to the terminal (its responsible process). Said so in the name and the text, so an agent never reads
         // "yes" as "the double-click works" (2026-11-24: the key was called accessibility).
         let access = AXIsProcessTrusted()
-        // Fully's own: the copy that runs now wrote its pid when its click tap started, which takes the grant.
-        CFPreferencesAppSynchronize(fuID as CFString)
-        let tap = CFPreferencesCopyAppValue(watchingKey as CFString, fuID as CFString) as? Int
-        let watching = tap != nil && NSRunningApplication.runningApplications(withBundleIdentifier: fuID).contains { Int($0.processIdentifier) == tap }
-        CFPreferencesAppSynchronize(kCFPreferencesAnyApplication)
-        let raw = CFPreferencesCopyAppValue("AppleActionOnDoubleClick" as CFString, kCFPreferencesAnyApplication) as? String ?? "Maximize"
+        let watching = fuWatching()
+        let raw = macOSDoubleClick()
         let ok = raw == "None"
         let login = fuLogin.status == .enabled
         if json {
@@ -222,9 +250,9 @@ private func fmtRect(_ r: CGRect?) -> String {
         }
         print("version: \(fuVersion)")
         print("running: \(running ? "yes" : "no")")
-        print("watching: \(watching ? "yes" : "no")\(running && !watching ? " (Fully has not started watching the clicks; it needs its own Accessibility grant)" : "")")
-        print("terminalAccessibility: \(access ? "yes" : "no") (this terminal's grant, not Fully's; Fully's is in System Settings > Privacy & Security > Accessibility, on macOS 27 «Device Control and Data Access»)")
-        print("macOSDoubleClick: \(raw)\(ok ? " (ok)" : " (set to None/Do Nothing/No Action in System Settings)")")
+        print("watching: \(watching ? "yes" : "no")\(running && !watching ? " (\(needsAccess))" : "")")
+        print("terminalAccessibility: \(access ? "yes" : "no") (this terminal's grant, for fill and why; Fully's own shows in watching)")
+        print("macOSDoubleClick: \(raw)\(ok ? " (ok)" : " (\(needsNone))")")
         print("openAtLogin: \(login ? "yes" : "no")")
         exit(0)
 
@@ -256,7 +284,13 @@ private func fmtRect(_ r: CGRect?) -> String {
         guard let movable = settable(win, kAXPositionAttribute) else { fuFail("\(app.localizedName ?? "The app") does not answer.") }
         guard movable else { fuFail("The window can’t be moved.") }
         let center = CGPoint(x: frame.midX, y: frame.midY)
+        holdSignals()
         let r = fill(win, at: center)
+        guard let goal = r.goal, let after = r.after else { fuFail("\(app.localizedName ?? "The app") does not answer.") }
+        // Left as it was, and not because it stood where a fill puts it.
+        if after == r.before, after != goal, after.origin != centred(after.size, in: goal).origin, abs(after.height - goal.height) > 1 || abs(after.width - goal.width) > 1 {
+            fuFail("\(app.localizedName ?? "The app") did not take the new size.")
+        }
         print("\(app.localizedName ?? "Window"): \(fmtRect(r.before)) -> \(fmtRect(r.after))")
         exit(0)
 
@@ -302,7 +336,10 @@ private func fmtRect(_ r: CGRect?) -> String {
             }
             fuFail("Open at Login is still \(now ? "on" : "off").")
         }
-        print("openAtLogin: \(on ? "yes" : "no")"); exit(0)
+        print("openAtLogin: \(on ? "yes" : "no")")
+        // The login job's copy never asks for anything: what it lacks is said here.
+        if on { _ = fuWait(10) { fuWatching() }; printWhatIsMissing() }
+        exit(0)
 
     case "start":
         guard tail.isEmpty else { fuFail(usage) }
@@ -315,14 +352,20 @@ private func fmtRect(_ r: CGRect?) -> String {
         // The login job's copy starts as at login, where nothing is asked; opened again, it asks (App.askAccess, nothing
         // once the grant is there).
         if up || byJob { fuOpen([]) }
-        print("running: yes"); exit(0)
+        print("running: yes")
+        // «running: yes» alone read as «it works» while no double-click did anything.
+        _ = fuWait(3, fuWatching)
+        printWhatIsMissing()
+        exit(0)
 
     case "stop":
         guard tail.isEmpty else { fuFail(usage) }
         fuOthers().forEach { $0.terminate() }
         if !fuWait(5, { !fuRunning() }) { fuOthers().forEach { $0.forceTerminate() } }
         guard fuWait(5, { !fuRunning() }) else { fuFail("Fully did not quit.") }
-        print("running: no"); exit(0)
+        print("running: no")
+        if macOSDoubleClick() == "None" { print("macOSDoubleClick: None (a title-bar double-click does nothing while Fully is not running)") }
+        exit(0)
 
     case "update":
         guard tail.isEmpty else { fuFail(usage) }
@@ -345,7 +388,7 @@ private func fmtRect(_ r: CGRect?) -> String {
         sleep(3)
         guard let p = CGEvent(source: nil)?.location else { fuFail("Could not read the pointer's place.") }
         var v = judge(p)
-        if v.needsWebTree { v = judgeWithPage(p, v) }
+        if v.needsWebTree { holdSignals(); v = judgeWithPage(p, v) }
         var pid: pid_t = 0
         if let w = v.window { AXUIElementGetPid(w, &pid) }
         let app = NSRunningApplication(processIdentifier: pid)
@@ -353,6 +396,8 @@ private func fmtRect(_ r: CGRect?) -> String {
         print("point: \(Int(p.x)),\(Int(p.y)), window \(fmtRect(v.window.flatMap(axFrame)))")
         print("double-click: \(v.fill ? "fills" : "does nothing")")
         print("reason: \(v.why)")
+        // The verdict is this command's own: whether a double-click is watched at all is another matter.
+        printWhatIsMissing()
         print("under the pointer: \(v.chain.joined(separator: " < "))")
         exit(0)
 
@@ -392,7 +437,7 @@ private func fmtRect(_ r: CGRect?) -> String {
         }
         return finished
     }
-    center.removeObserver(token)
+    defer { center.removeObserver(token) }
     guard answered else { fuFail("No answer from Fully in 3 minutes.") }
     if failed { exit(1) }
     guard let installing else { exit(0) }
@@ -400,8 +445,9 @@ private func fmtRect(_ r: CGRect?) -> String {
     let plist = fuAppBundle.bundleURL.appendingPathComponent("Contents/Info.plist")
     let updated = fuWait(120) {
         let v = (NSDictionary(contentsOf: plist)?["CFBundleShortVersionString"] as? String) ?? before
-        return v != before && fuRunning()
+        return failed || v != before && fuRunning()
     }
+    if failed { exit(1) }   // the installer's own words are printed above
     guard updated else { fuFail("The update to \(installing) did not finish in 2 minutes.") }
     print("Updated to \(installing); running.")
     exit(0)
