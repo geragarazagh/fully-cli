@@ -8,8 +8,8 @@
 //   is installed at once rather than at a quit that a background app never sees.
 // - The user driver is Sparkle's interface, implemented here as no interface: every question is answered «install»,
 //   every notice is dropped, except that a check asked by `fully-cli update` sends its steps back to the command.
-// - The feed and the disk image are signed with an EdDSA key (SUPublicEDKey), and Sparkle opens no image that key did not
-//   sign (to let a key be changed, it also takes one signed by the same Developer ID team); a changed file is refused.
+// - The feed and the disk image are signed with an EdDSA key (SUPublicEDKey), and Sparkle opens an image only when that key
+//   signed it or, so that a key can be changed, when the same Developer ID team did; a changed file is refused.
 // - Nothing is left behind: URLSessionConfiguration.default is swapped for the ephemeral one before Sparkle starts
 //   (Sparkle's default keeps ~/Library/Caches/<id> and HTTPStorages/<id>), and its emptied working folders go at the
 //   next launch (the windowed Fully's updates.swift, where this was measured).
@@ -60,7 +60,7 @@ extension URLSessionConfiguration {
         lastRequest = id
         guard updater != nil else { return send("Updates are off (Sparkle did not start).", "error", to: id) }
         // Refused under its own id: taking the other's place, it left the first command waiting for an answer three minutes.
-        guard updater.canCheckForUpdates else { return send("An update is already being checked or installed; try again in a minute.", "error", to: id) }
+        guard !asked, updater.canCheckForUpdates else { return send("An update is already being checked or installed; try again in a minute.", "error", to: id) }
         asked = true
         askedID = id
         updater.checkForUpdates()
@@ -138,5 +138,5 @@ extension URLSessionConfiguration {
     nonisolated func showInstallingUpdate(withApplicationTerminated applicationTerminated: Bool, retryTerminatingApplication: @escaping () -> Void) {}
     nonisolated func showUpdateInstalledAndRelaunched(_ relaunched: Bool) async {}
     nonisolated func showUpdateInFocus() {}
-    nonisolated func dismissUpdateInstallation() {}
+    nonisolated func dismissUpdateInstallation() { MainActor.assumeIsolated { asked = false } }   // the session is over, answered or not
 }

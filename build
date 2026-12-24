@@ -27,11 +27,11 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 sparkle=2.10.1 sparkle_sha=1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27
 # By its version, not by being there: with a newer one named above, the old copy went into every build from then on.
 if [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' vendor/Sparkle.framework/Versions/B/Resources/Info.plist 2>/dev/null)" != $sparkle ]; then
-  rm -rf vendor/Sparkle.framework
   mkdir -p vendor $tmp/sparkle
   curl -fsSL -o $tmp/sparkle.tar.xz https://github.com/sparkle-project/Sparkle/releases/download/$sparkle/Sparkle-$sparkle.tar.xz
   [ "$(shasum -a 256 $tmp/sparkle.tar.xz | cut -d' ' -f1)" = $sparkle_sha ] || { echo "Sparkle checksum mismatch"; exit 1; }
   tar -xf $tmp/sparkle.tar.xz -C $tmp/sparkle Sparkle.framework
+  rm -rf vendor/Sparkle.framework   # only now: with no internet the old one still builds
   ditto $tmp/sparkle/Sparkle.framework vendor/Sparkle.framework
 fi
 mkdir -p "$app/Contents/Frameworks"

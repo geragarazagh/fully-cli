@@ -9,7 +9,7 @@
 //   fully-cli start | stop          start it in the background / quit it (the window's Quit)
 //   fully-cli update                check for an update now and install it silently (the window's Check for Updates…)
 //   fully-cli double-click-settings opens System Settings > Desktop & Dock at macOS's own double-click setting (the
-//                                   window's Change…, shown while that setting is not None)
+//                                   window's button, shown while that setting is not None)
 //   fully-cli --version | --help
 //
 // status and fill answer the same as the windowed Fully's fully-cli (github.com/geragarazagh/fully); status adds
@@ -71,7 +71,8 @@ var fuIsJob: Bool { ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == f
 // The same, for a copy that is not the job's: a small shell waits for this process to end, then kickstarts the job, so
 // the two copies never overlap (see above). False when the job is not loaded.
 // Opened by hand it is opened once more after that: the job's copy asks for nothing (App.tryTap), and without the grant a
-// double-click on the app in Finder ended in silence. With the grant the second opening does nothing.
+// double-click on the app in Finder ended in silence. With the grant the second opening does nothing. Only while the
+// job's copy runs: opened without it, this would start over, again and again.
 private func fuKickstartAfterExit(byHand: Bool) -> Bool {
     let target = "gui/\(getuid())/\(fuJobLabel)"
     let probe = Process()
@@ -84,7 +85,7 @@ private func fuKickstartAfterExit(byHand: Bool) -> Bool {
     guard probe.terminationStatus == 0 else { return false }
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/bin/sh")
-    p.arguments = ["-c", "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.1; done; /bin/launchctl kickstart \"$2\"; [ -z \"$3\" ] || { /bin/sleep 2; exec /usr/bin/open -g \"$3\"; }",
+    p.arguments = ["-c", "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.1; done; /bin/launchctl kickstart \"$2\" && [ -n \"$3\" ] && /bin/sleep 2 && /bin/launchctl print \"$2\" | /usr/bin/grep -q 'state = running' && exec /usr/bin/open -g \"$3\"",
                    "sh", String(getpid()), target, byHand ? fuAppBundle.bundlePath : ""]
     p.standardOutput = FileHandle.nullDevice
     p.standardError = FileHandle.nullDevice
@@ -288,7 +289,7 @@ private func fmtRect(_ r: CGRect?) -> String {
         let r = fill(win, at: center)
         guard let goal = r.goal, let after = r.after else { fuFail("\(app.localizedName ?? "The app") does not answer.") }
         // Left as it was, and not because it stood where a fill puts it.
-        if after == r.before, after != goal, after.origin != centred(after.size, in: goal).origin, abs(after.height - goal.height) > 1 || abs(after.width - goal.width) > 1 {
+        if after == r.before, after != goal, hypot(after.minX - centred(after.size, in: goal).minX, after.minY - centred(after.size, in: goal).minY) > 1.5, abs(after.height - goal.height) > 1 || abs(after.width - goal.width) > 1 {
             fuFail("\(app.localizedName ?? "The app") did not take the new size.")
         }
         print("\(app.localizedName ?? "Window"): \(fmtRect(r.before)) -> \(fmtRect(r.after))")
@@ -338,7 +339,7 @@ private func fmtRect(_ r: CGRect?) -> String {
         }
         print("openAtLogin: \(on ? "yes" : "no")")
         // The login job's copy never asks for anything: what it lacks is said here.
-        if on { _ = fuWait(10) { fuWatching() }; printWhatIsMissing() }
+        if on { _ = fuWait(10, fuRunning) && fuWait(3, fuWatching); printWhatIsMissing() }
         exit(0)
 
     case "start":
