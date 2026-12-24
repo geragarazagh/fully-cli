@@ -416,6 +416,16 @@ private var tapPort: CFMachPort?
 // One double-click handled at a time, off the main thread: a fill takes about 0.34 s and must not hold the app.
 let work = DispatchQueue(label: "fill")
 private var secondDown: CGPoint?
+/// The latest press anywhere, for a fill whose decision took a moment (a busy app, an Electron page): pressed somewhere else
+/// meanwhile, the person has gone on, and the window under the old point may be another one by now.
+private let pressLock = NSLock()
+private var lastPress = CGPoint.zero, presses = 0
+private func pressed(at p: CGPoint) { pressLock.lock(); lastPress = p; presses += 1; pressLock.unlock() }
+private func pressCount() -> Int { pressLock.lock(); defer { pressLock.unlock() }; return presses }
+private func wentOn(from p: CGPoint, since n: Int) -> Bool {
+    pressLock.lock(); defer { pressLock.unlock() }
+    return presses != n && hypot(lastPress.x - p.x, lastPress.y - p.y) >= 4
+}
 
 @MainActor func startTap() -> Bool {
     let mask = (1 << CGEventType.leftMouseDown.rawValue) | (1 << CGEventType.leftMouseUp.rawValue)
@@ -425,16 +435,17 @@ private var secondDown: CGPoint?
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             if let tapPort { CGEvent.tapEnable(tap: tapPort, enable: true) }
         case .leftMouseDown:
+            pressed(at: event.location)
             let mods = event.flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift])
             // Clicks with a modifier key belong to the apps.
             secondDown = event.getIntegerValueField(.mouseEventClickState) == 2 && mods.isEmpty ? event.location : nil
         case .leftMouseUp:
             if let d = secondDown, event.getIntegerValueField(.mouseEventClickState) == 2,
                hypot(event.location.x - d.x, event.location.y - d.y) < 4 {
-                let clicked = Date()
+                let clicked = Date(), n = pressCount()
                 // Only a point is known here, and the window under it is looked up when its turn comes. Behind a fill or a
                 // slow app that may be seconds later, with another window there: a click that waited is let go.
-                work.async { if Date().timeIntervalSince(clicked) < 2 { act(at: d) } else { trace("double-click dropped: it waited its turn too long") } }
+                work.async { if Date().timeIntervalSince(clicked) < 2 { act(at: d, press: n) } else { trace("double-click dropped: it waited its turn too long") } }
             }
             secondDown = nil
         default: break
@@ -453,12 +464,13 @@ private var secondDown: CGPoint?
     CFMachPortInvalidate(port)   // takes its run loop source with it
 }
 
-func act(at p: CGPoint) {
+func act(at p: CGPoint, press n: Int) {
     let t = Date()
     var v = judge(p)
     if v.needsWebTree { v = judgeWithPage(p, v) }
     trace("double-click \(Int(p.x)),\(Int(p.y)): \(v.fill ? "FILL" : "skip") \(v.why) [\(v.chain.joined(separator: " < "))] \(Int(Date().timeIntervalSince(t) * 1000)) ms")
     guard v.fill, let w = v.window else { return }
+    if wentOn(from: p, since: n) { trace("  dropped: pressed somewhere else meanwhile"); return }
     let r = fill(w, at: p)
     trace("  \(describe(r.before)) -> \(describe(r.after)) (goal \(describe(r.goal)))")
 }
