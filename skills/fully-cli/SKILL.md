@@ -32,10 +32,10 @@ Two things only the user can do in System Settings:
 ## Commands
 
 - `fully-cli status [--json]`: version, running state, this terminal's Accessibility grant (`terminalAccessibility`: the grant `fill` uses, not Fully's own), `watching` (the running copy has started watching double-clicks, which takes Fully's own grant), macOS's double-click value and whether it is None, Open at Login.
-- `fully-cli fill [APP_NAME]`: fills the frontmost (or named) app's focused window now; needs the terminal's own Accessibility grant.
+- `fully-cli fill [APP_NAME]`: fills the frontmost (or named) app's focused window now; needs the terminal's own Accessibility grant; exit 1 when the app does not answer or keeps its size.
 - `fully-cli why`: why a window does or does not fill; the user puts the pointer on the spot within 3 seconds, nothing is clicked, no titles or texts are printed.
 - `fully-cli login on|off`: Open at Login. Run `login on` again after `brew upgrade --greedy`, which moves the app. If macOS asks for approval, the user turns Fully on in System Settings > General > Login Items & Extensions.
-- `fully-cli start` / `fully-cli stop`: start in the background / quit.
+- `fully-cli start` / `fully-cli stop`: start in the background / quit. `start` and `login on` also name what is still missing (Accessibility, macOS's own double-click); `stop` says when a title-bar double-click then does nothing at all.
 - `fully-cli update`: check for an update now (Fully must be running, else exit 1); a found one installs and Fully restarts by itself. It also checks daily on its own.
 - `fully-cli double-click-settings`: opens System Settings > Desktop & Dock at «Window title bar double-click action».
 - `fully-cli --version`, `--help`. Unknown flags exit 1.
