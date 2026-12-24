@@ -21,7 +21,7 @@ import ServiceManagement
 
 /// The app writes its pid here when its click tap has started; `status` compares it with the copy that runs. (Here, not in
 /// main.swift: a global there has its value only once the lines above it have run, and the command line runs before.)
-let watchingKey = "watching"
+let watchingKey = "watching"   // nosemgrep (the name of a settings key, not a secret)
 
 private let fullyCliName = "fully-cli"
 
