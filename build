@@ -25,7 +25,9 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 # Updates: Sparkle, from its release, checked against a pinned checksum. Only what a non-sandboxed app
 # runs goes into the bundle: no XPC services (they serve sandboxed apps), no headers, Apple silicon only.
 sparkle=2.10.1 sparkle_sha=1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27
-if [ ! -d vendor/Sparkle.framework ]; then
+# By its version, not by being there: with a newer one named above, the old copy went into every build from then on.
+if [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' vendor/Sparkle.framework/Versions/B/Resources/Info.plist 2>/dev/null)" != $sparkle ]; then
+  rm -rf vendor/Sparkle.framework
   mkdir -p vendor $tmp/sparkle
   curl -fsSL -o $tmp/sparkle.tar.xz https://github.com/sparkle-project/Sparkle/releases/download/$sparkle/Sparkle-$sparkle.tar.xz
   [ "$(shasum -a 256 $tmp/sparkle.tar.xz | cut -d' ' -f1)" = $sparkle_sha ] || { echo "Sparkle checksum mismatch"; exit 1; }

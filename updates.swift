@@ -8,8 +8,8 @@
 //   is installed at once rather than at a quit that a background app never sees.
 // - The user driver is Sparkle's interface, implemented here as no interface: every question is answered «install»,
 //   every notice is dropped, except that a check asked by `fully-cli update` sends its steps back to the command.
-// - The feed and the disk image are signed with an EdDSA key (SUPublicEDKey), and Sparkle checks that the new app
-//   carries the same Developer ID signature, so a changed file on the way is refused.
+// - The feed and the disk image are signed with an EdDSA key (SUPublicEDKey), and Sparkle opens no image that key did not
+//   sign (to let a key be changed, it also takes one signed by the same Developer ID team); a changed file is refused.
 // - Nothing is left behind: URLSessionConfiguration.default is swapped for the ephemeral one before Sparkle starts
 //   (Sparkle's default keeps ~/Library/Caches/<id> and HTTPStorages/<id>), and its emptied working folders go at the
 //   next launch (the windowed Fully's updates.swift, where this was measured).
@@ -56,12 +56,13 @@ extension URLSessionConfiguration {
     private var askedID: String?
 
     private func checkAsked(_ id: String) {
-        guard id != lastRequest else { return }
+        guard id != lastRequest, id != askedID else { return }
         lastRequest = id
+        guard updater != nil else { return send("Updates are off (Sparkle did not start).", "error", to: id) }
+        // Refused under its own id: taking the other's place, it left the first command waiting for an answer three minutes.
+        guard updater.canCheckForUpdates else { return send("An update is already being checked or installed; try again in a minute.", "error", to: id) }
         asked = true
         askedID = id
-        guard updater != nil else { return reply("Updates are off (Sparkle did not start).", "error") }
-        guard updater.canCheckForUpdates else { return reply("An update is already being checked or installed; try again in a minute.", "error") }
         updater.checkForUpdates()
     }
 
@@ -69,6 +70,10 @@ extension URLSessionConfiguration {
     private func reply(_ message: String, _ state: String, version: String? = nil) {
         guard asked, let id = askedID else { return }
         if state != "progress" && state != "installing" { asked = false }
+        send(message, state, version: version, to: id)
+    }
+
+    private func send(_ message: String, _ state: String, version: String? = nil, to id: String) {
         var info: [String: String] = ["message": message, "state": state, "id": id]
         if let version { info["version"] = version }
         DistributedNotificationCenter.default().postNotificationName(fuUpdateReply, object: nil, userInfo: info, deliverImmediately: true)
