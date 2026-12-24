@@ -24,6 +24,7 @@ extension URLSessionConfiguration {
 @MainActor final class Updates: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     static let shared = Updates()
     private var updater: SPUUpdater!
+    private var off: String?   // why Sparkle did not start
     private var asked = false   // the running check was asked by fully-cli update, which waits for its replies
     private var found: String?  // the version that check found
 
@@ -33,7 +34,7 @@ extension URLSessionConfiguration {
            let b = class_getClassMethod(c, #selector(URLSessionConfiguration.memoryOnly)) { method_exchangeImplementations(a, b) }
         Self.removeEmptyLeftovers()
         updater = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: self, delegate: self)
-        do { try updater.start() } catch { FileHandle.standardError.write(Data("Fully: updates off: \(error)\n".utf8)) }
+        do { try updater.start() } catch { off = error.localizedDescription; FileHandle.standardError.write(Data("Fully: updates off: \(error)\n".utf8)) }
         DistributedNotificationCenter.default().addObserver(forName: fuUpdateRequest, object: nil, queue: .main) { [weak self] n in
             guard let id = n.userInfo?["id"] as? String, !id.isEmpty else { return }   // an anonymous request is not answered
             MainActor.assumeIsolated { self?.checkAsked(id) }
@@ -58,7 +59,7 @@ extension URLSessionConfiguration {
     private func checkAsked(_ id: String) {
         guard id != lastRequest, id != askedID else { return }
         lastRequest = id
-        guard updater != nil else { return send("Updates are off (Sparkle did not start).", "error", to: id) }
+        if let off { return send("Updates are off (Sparkle did not start: \(off))", "error", to: id) }
         // Refused under its own id: taking the other's place, it left the first command waiting for an answer three minutes.
         guard !asked, updater.canCheckForUpdates else { return send("An update is already being checked or installed; try again in a minute.", "error", to: id) }
         asked = true

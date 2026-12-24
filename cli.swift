@@ -72,7 +72,8 @@ var fuIsJob: Bool { ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == f
 // the two copies never overlap (see above). False when the job is not loaded.
 // Opened by hand it is opened once more after that: the job's copy asks for nothing (App.tryTap), and without the grant a
 // double-click on the app in Finder ended in silence. With the grant the second opening does nothing. Only while the
-// job's copy runs: opened without it, this would start over, again and again.
+// job's copy runs: opened without it, this would start over, again and again. The word it is opened with says the same: a
+// second Fully.app in another folder is started anew by that opening, and opened itself again every two seconds.
 private func fuKickstartAfterExit(byHand: Bool) -> Bool {
     let target = "gui/\(getuid())/\(fuJobLabel)"
     let probe = Process()
@@ -85,7 +86,7 @@ private func fuKickstartAfterExit(byHand: Bool) -> Bool {
     guard probe.terminationStatus == 0 else { return false }
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/bin/sh")
-    p.arguments = ["-c", "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.1; done; /bin/launchctl kickstart \"$2\" && [ -n \"$3\" ] && /bin/sleep 2 && /bin/launchctl print \"$2\" | /usr/bin/grep -q 'state = running' && exec /usr/bin/open -g \"$3\"",
+    p.arguments = ["-c", "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.1; done; /bin/launchctl kickstart \"$2\" && [ -n \"$3\" ] && /bin/sleep 2 && /bin/launchctl print \"$2\" | /usr/bin/grep -q 'state = running' && exec /usr/bin/open -g \"$3\" --args --opened-again",
                    "sh", String(getpid()), target, byHand ? fuAppBundle.bundlePath : ""]
     p.standardOutput = FileHandle.nullDevice
     p.standardError = FileHandle.nullDevice
@@ -201,7 +202,7 @@ private func fmtRect(_ r: CGRect?) -> String {
            \(fullyCliName) double-click-settings  opens macOS's own title-bar double-click setting (Fully needs No Action; on macOS 13-15 Do Nothing)
            \(fullyCliName) --version | --help
     """
-    let guiFlags: Set<String> = ["--login", "--background", "--relaunched", "--has-access", "--probe", "--fill", "--scan"]
+    let guiFlags: Set<String> = ["--login", "--background", "--relaunched", "--opened-again", "--has-access", "--probe", "--fill", "--scan"]
     // Typed in a terminal the bare binary, or a word it does not know (`Fully stauts`), started a second Fully beside the
     // running one, credited to the terminal.
     guard let cmd = rest.first else {

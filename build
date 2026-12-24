@@ -31,7 +31,7 @@ if [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' vendor/Spa
   curl -fsSL -o $tmp/sparkle.tar.xz https://github.com/sparkle-project/Sparkle/releases/download/$sparkle/Sparkle-$sparkle.tar.xz
   [ "$(shasum -a 256 $tmp/sparkle.tar.xz | cut -d' ' -f1)" = $sparkle_sha ] || { echo "Sparkle checksum mismatch"; exit 1; }
   tar -xf $tmp/sparkle.tar.xz -C $tmp/sparkle Sparkle.framework
-  rm -rf vendor/Sparkle.framework   # only now: with no internet the old one still builds
+  rm -rf vendor/Sparkle.framework   # only now: a download that failed leaves the old one where it was
   ditto $tmp/sparkle/Sparkle.framework vendor/Sparkle.framework
 fi
 mkdir -p "$app/Contents/Frameworks"
