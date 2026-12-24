@@ -140,5 +140,6 @@ extension URLSessionConfiguration {
     nonisolated func showInstallingUpdate(withApplicationTerminated applicationTerminated: Bool, retryTerminatingApplication: @escaping () -> Void) {}
     nonisolated func showUpdateInstalledAndRelaunched(_ relaunched: Bool) async {}
     nonisolated func showUpdateInFocus() {}
-    nonisolated func dismissUpdateInstallation() { MainActor.assumeIsolated { asked = false } }   // the session is over, answered or not
+    // Also after every answer above, which has ended the request already; alone it means that the person said no.
+    nonisolated func dismissUpdateInstallation() { MainActor.assumeIsolated { reply("The update was cancelled.", "error") } }
 }
