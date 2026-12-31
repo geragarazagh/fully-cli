@@ -2,7 +2,7 @@
 
 # Fully CLI
 
-Window maximizer for Mac without a window, set from the command line by a person or an agent: a title-bar double-click fills the screen, and the window keeps that size when dragged.
+A title-bar double-click fills the screen, and the window keeps that size when dragged.
 
 Apple silicon.
 
